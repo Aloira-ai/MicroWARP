@@ -93,6 +93,19 @@ Run the container:
 docker compose up -d
 ```
 
+Quick HTTP CONNECT test (token auth):
+```bash
+# should return your egress IP (through WARP once wg0 is up)
+curl --proxy http://127.0.0.1:8080 \
+  --proxy-header "Proxy-Authorization: MicroWARP change_me" \
+  https://ipinfo.io/ip
+
+# wrong token should get 407
+curl -i --proxy http://127.0.0.1:8080 \
+  --proxy-header "Proxy-Authorization: MicroWARP wrong" \
+  https://ipinfo.io/ip | head
+```
+
 ### ⚙️ Advanced Configurations
 
 MicroWARP supports environment variables to customize your setup:
@@ -187,6 +200,19 @@ volumes:
 启动容器：
 ```bash
 docker compose up -d
+```
+
+快速验证 HTTP CONNECT（token 认证）：
+```bash
+# 正确 token：应返回出口 IP（wg0/WARP 起好后即为 WARP 出口）
+curl --proxy http://127.0.0.1:8080 \
+  --proxy-header "Proxy-Authorization: MicroWARP change_me" \
+  https://ipinfo.io/ip
+
+# 错误 token：应返回 407
+curl -i --proxy http://127.0.0.1:8080 \
+  --proxy-header "Proxy-Authorization: MicroWARP wrong" \
+  https://ipinfo.io/ip | head
 ```
 
 ### ⚙️ 进阶配置：认证与网络连通性优化
