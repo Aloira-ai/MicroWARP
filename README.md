@@ -55,21 +55,32 @@ Many popular WARP Docker images rely on the official Cloudflare `warp-cli` daemo
 
 ### 📦 Quick Start
 
+> Note: This fork (Aloira-ai) adds an **optional built-in HTTP CONNECT proxy** in addition to SOCKS5.
+> If you only need the original upstream SOCKS5 image, use `ghcr.io/ccbkkb/microwarp:latest`.
+
 Map port `1080` and grant `NET_ADMIN` privileges. Create a `docker-compose.yml`:
 
 ```yaml
 services:
   microwarp:
-    image: ghcr.io/ccbkkb/microwarp:latest
+    image: ghcr.io/aloira-ai/microwarp:latest
     container_name: microwarp
     restart: always
     ports:
-      - "127.0.0.1:1080:1080"
+      - "127.0.0.1:1080:1080"   # SOCKS5
+      - "127.0.0.1:8080:8080"   # HTTP CONNECT (optional)
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
     sysctls:
       - net.ipv4.conf.all.src_valid_mark=1
+    environment:
+      # Enable HTTP CONNECT (optional)
+      - HTTP_ENABLE=1
+      - HTTP_BIND_ADDR=0.0.0.0
+      - HTTP_BIND_PORT=8080
+      - HTTP_AUTH_MODE=token
+      - HTTP_TOKEN=change_me
     volumes:
       - warp-data:/etc/wireguard # Keep account data to avoid rate limits
 
@@ -140,21 +151,32 @@ MicroWARP supports environment variables to customize your setup:
 
 ### 📦 快速开始
 
-只需映射 `1080` 端口并赋予容器 `NET_ADMIN` 权限。新建一个 `docker-compose.yml`：
+> 说明：本 fork（Aloira-ai）在原版 SOCKS5 之外，新增了一个**可选内置 HTTP CONNECT 代理**。
+> 如果你只需要原版 upstream 的纯 SOCKS5 镜像，请继续用 `ghcr.io/ccbkkb/microwarp:latest`。
+
+只需映射端口并赋予容器 `NET_ADMIN` 权限。新建一个 `docker-compose.yml`：
 
 ```yaml
 services:
   microwarp:
-    image: ghcr.io/ccbkkb/microwarp:latest
+    image: ghcr.io/aloira-ai/microwarp:latest
     container_name: microwarp
     restart: always
     ports:
-      - "127.0.0.1:1080:1080" # 默认无密码 SOCKS5 端口，仅监听本机
+      - "127.0.0.1:1080:1080" # SOCKS5（仅监听本机）
+      - "127.0.0.1:8080:8080" # HTTP CONNECT（可选，仅监听本机）
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
     sysctls:
       - net.ipv4.conf.all.src_valid_mark=1
+    environment:
+      # 开启 HTTP CONNECT（可选）
+      - HTTP_ENABLE=1
+      - HTTP_BIND_ADDR=0.0.0.0
+      - HTTP_BIND_PORT=8080
+      - HTTP_AUTH_MODE=token
+      - HTTP_TOKEN=change_me
     volumes:
       - warp-data:/etc/wireguard # 持久化保存账号凭证
 

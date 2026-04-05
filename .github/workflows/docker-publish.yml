@@ -6,13 +6,16 @@ name: Build and Publish MicroWARP
 # 2. 手动点击触发按钮 (方便随时测试打包)
 # ==========================================
 on:
+  push:
+    branches: ["main"]
   release:
     types: [published]
   workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Keep a stable, lowercase-friendly image name for docs
+  IMAGE_NAME: ${{ github.repository_owner }}/microwarp
 
 jobs:
   build-and-push:
