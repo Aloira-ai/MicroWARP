@@ -236,9 +236,13 @@ static void relay(int a, int b) {
 
 static void handle_client(int cfd, const char *mode, const char *token, const char *user, const char *pass) {
   char hdr[MAX_HDR + 1];
+  unsigned char extra[MAX_HDR];
+  int extra_len = 0;
   int got = 0;
 
-  // Read headers (simple, blocking).
+  // Read until end of headers. Note: some clients may optimistically send
+  // the first bytes of the tunneled stream (e.g., TLS ClientHello) in the
+  // same TCP packet as the CONNECT headers. We must preserve those bytes.
   while (got < MAX_HDR && !g_stop) {
     ssize_t n = recv(cfd, hdr + got, (size_t)(MAX_HDR - got), 0);
     if (n == 0) return;
@@ -250,10 +254,28 @@ static void handle_client(int cfd, const char *mode, const char *token, const ch
     hdr[got] = 0;
     if (strstr(hdr, "\r\n\r\n")) break;
   }
-  if (!strstr(hdr, "\r\n\r\n")) {
+
+  char *end = strstr(hdr, "\r\n\r\n");
+  if (!end) {
     respond(cfd, 400, "Connection: close\r\n\r\n");
     return;
   }
+
+  int hdr_len = (int)((end - hdr) + 4);
+  if (hdr_len < 4 || hdr_len > got) {
+    respond(cfd, 400, "Connection: close\r\n\r\n");
+    return;
+  }
+
+  extra_len = got - hdr_len;
+  if (extra_len > 0) {
+    // Copy any post-header bytes for later forwarding to the target.
+    if (extra_len > (int)sizeof(extra)) extra_len = (int)sizeof(extra);
+    memcpy(extra, (unsigned char *)hdr + hdr_len, (size_t)extra_len);
+  }
+
+  // Terminate header string at the start of the CRLFCRLF.
+  *end = 0;
 
   // Parse request line
   char *save = NULL;
@@ -320,6 +342,14 @@ static void handle_client(int cfd, const char *mode, const char *token, const ch
     return;
   }
 
+  // Forward any buffered tunneled bytes (if client sent them early).
+  if (extra_len > 0) {
+    if (send_all(tfd, extra, (size_t)extra_len) < 0) {
+      close(tfd);
+      return;
+    }
+  }
+
   relay(cfd, tfd);
   close(tfd);
 }
@@ -336,6 +366,7 @@ int main(int argc, char **argv) {
 
   signal(SIGINT, on_sig);
   signal(SIGTERM, on_sig);
+  signal(SIGPIPE, SIG_IGN);
 
   struct addrinfo hints;
   memset(&hints, 0, sizeof(hints));
