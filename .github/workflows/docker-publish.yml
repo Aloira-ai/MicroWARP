@@ -67,3 +67,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Best-effort: make the GHCR package public so others can pull without auth.
+      # (Forked repos often default packages to private.)
+      - name: Set GHCR package visibility to public (best-effort)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Setting package visibility to public: ${IMAGE_NAME}"
+          curl -sS -X PATCH \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/user/packages/container/microwarp/visibility \
+            -d '{"visibility":"public"}' \
+            | cat
