@@ -152,10 +152,13 @@ static int send_all(int fd, const void *buf, size_t len) {
 }
 
 static int respond(int cfd, int code, const char *msg) {
-  char out[256];
+  // msg must include its own final CRLFCRLF if needed.
+  char out[512];
   const char *reason = (code == 200) ? "Connection Established" : (code == 407) ? "Proxy Authentication Required" : "Bad Request";
-  int n = snprintf(out, sizeof(out), "HTTP/1.1 %d %s\r\n%s\r\n", code, reason, msg ? msg : "");
+  const char *tail = msg ? msg : "\r\n";
+  int n = snprintf(out, sizeof(out), "HTTP/1.1 %d %s\r\n%s", code, reason, tail);
   if (n < 0) return -1;
+  if ((size_t)n >= sizeof(out)) return -1;
   return send_all(cfd, out, (size_t)n);
 }
 
