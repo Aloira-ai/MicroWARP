@@ -84,15 +84,28 @@ docker compose up -d
 
 ### ⚙️ Advanced Configurations
 
-MicroWARP supports environment variables to customize your setup while keeping the memory footprint at 800KB:
+MicroWARP supports environment variables to customize your setup:
 
 ```yaml
     environment:
+      # SOCKS5
       - BIND_ADDR=0.0.0.0     # Bind address
       - BIND_PORT=1080        # Custom SOCKS5 port
       - SOCKS_USER=admin      # Enable authentication
       - SOCKS_PASS=123456     # Auth password
-      
+
+      # HTTP CONNECT Proxy (optional)
+      # Enable: set HTTP_ENABLE=1
+      # Auth (custom):
+      #   token:  Proxy-Authorization: MicroWARP <token>  OR  X-MicroWARP-Token: <token>
+      #   basic:  Proxy-Authorization: Basic <base64(user:pass)>
+      #   both:   accept either
+      - HTTP_ENABLE=1
+      - HTTP_BIND_ADDR=0.0.0.0
+      - HTTP_BIND_PORT=8080
+      - HTTP_AUTH_MODE=token
+      - HTTP_TOKEN=change_me
+
       # ⚠️ Port Hopping (Mitigating Datacenter QoS):
       # If your VPS is in a datacenter (e.g., DMIT, AWS) where UDP 2408 is throttled or blocked,
       # use port 4500 (standard IPsec NAT-T) to bypass restrictive firewall rules.
@@ -160,25 +173,46 @@ MicroWARP 支持通过环境变量进行参数定制：
 
 ```yaml
     environment:
+      # SOCKS5
       - BIND_ADDR=0.0.0.0     # 监听地址 (默认 0.0.0.0)
       - BIND_PORT=1080        # 监听端口 (默认 1080)
       - SOCKS_USER=admin      # SOCKS5 认证用户名 (留空则为无密码模式)
       - SOCKS_PASS=123456     # SOCKS5 认证密码
+
+      # HTTP CONNECT 代理（可选）
+      # 开启：HTTP_ENABLE=1
+      # 认证（自定义）：
+      #   token:  Proxy-Authorization: MicroWARP <token> 或 X-MicroWARP-Token: <token>
+      #   basic:  Proxy-Authorization: Basic <base64(user:pass)>
+      #   both:   两者都接受
+      - HTTP_ENABLE=1
+      - HTTP_BIND_ADDR=0.0.0.0
+      - HTTP_BIND_PORT=8080
+      - HTTP_AUTH_MODE=token
+      - HTTP_TOKEN=change_me
+
       - GH_PROXY=https://github.ednovas.xyz # 代理 wgcf 二进制下载地址
-      
+
       # ⚠️ 网络连通性优化 (Port Hopping)
       # 针对部分对 UDP 2408 端口存在 QoS 限制的机房（如 DMIT、搬瓦工等）。
       # 可将端口修改为 4500 (标准 IPsec NAT-T 端口) 规避审查特征，提升连通率。
       - ENDPOINT_IP=162.159.192.1:4500
 ```
 
-### 🚀 扩展用法：转换为 HTTP 代理
+### 🚀 扩展用法：HTTP CONNECT 代理
 
-基于 Unix 哲学，底层镜像未内置 HTTP 解析引擎以维持极限轻量化。如需 HTTP 代理，推荐使用 `gost` 进行本地转换：
+现在镜像可选内置一个极简 **HTTP CONNECT Proxy**（用于对接只支持 `HTTP_PROXY/HTTPS_PROXY` 的程序）。
+
+- 开启：设置 `HTTP_ENABLE=1`
+- 安全建议：默认把 `HTTP_BIND_ADDR` 设为 `127.0.0.1`，避免暴露公网
+- 认证：
+  - `token`：`Proxy-Authorization: MicroWARP <token>` 或 `X-MicroWARP-Token: <token>`
+  - `basic`：兼容常见客户端（用户名密码）
+
+如果你更喜欢“外置转换”，依旧可以用 `gost`：
 ```bash
 nohup gost -F=socks5://admin:123456@127.0.0.1:1080 -L=http://:8081 > /dev/null 2>&1 &
 ```
-*注：请务必使用 `socks5://`（而非 `socks5h://`）以由宿主机处理 DNS 解析，避免启动时的解析超时问题。*
 
 ---
 

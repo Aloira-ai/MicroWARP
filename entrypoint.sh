@@ -112,19 +112,84 @@ echo "==> [MicroWARP] 当前出口 IP 已成功变更为："
 curl -s -m 5 https://1.1.1.1/cdn-cgi/trace | grep ip= || echo "⚠️ 获取超时 (可能是底层握手延迟或节点被强阻断)"
 
 # ==========================================
-# 4. 启动 C 语言 SOCKS5 代理服务 (带高级参数绑定)
+# 4. 启动代理服务
+#    - SOCKS5: microsocks (原生)
+#    - HTTP CONNECT: microhttpconnect (新增，可选)
 # ==========================================
-# 读取环境变量，如果未设置则使用默认值 0.0.0.0 和 1080
+
+# SOCKS5 bind
 LISTEN_ADDR=${BIND_ADDR:-"0.0.0.0"}
 LISTEN_PORT=${BIND_PORT:-"1080"}
 
-if [ -n "$SOCKS_USER" ] && [ -n "$SOCKS_PASS" ]; then
-    echo "==> [MicroWARP] 🔒 身份认证已开启 (User: $SOCKS_USER)"
-    echo "==> [MicroWARP] 🚀 MicroSOCKS 引擎已启动，正在监听 ${LISTEN_ADDR}:${LISTEN_PORT}"
-    # 使用 exec 接管进程，实现 Zero-Overhead 的底层进程控制
-    exec microsocks -i "$LISTEN_ADDR" -p "$LISTEN_PORT" -u "$SOCKS_USER" -P "$SOCKS_PASS"
-else
-    echo "==> [MicroWARP] ⚠️ 未设置密码，当前为公开访问模式"
-    echo "==>[MicroWARP] 🚀 MicroSOCKS 引擎已启动，正在监听 ${LISTEN_ADDR}:${LISTEN_PORT}"
-    exec microsocks -i "$LISTEN_ADDR" -p "$LISTEN_PORT"
-fi
+# HTTP CONNECT bind (默认关闭，避免意外暴露)
+HTTP_ENABLE=${HTTP_ENABLE:-"0"}
+HTTP_BIND_ADDR=${HTTP_BIND_ADDR:-"127.0.0.1"}
+HTTP_BIND_PORT=${HTTP_BIND_PORT:-"8080"}
+
+# Auth (自定义)
+# - token:  Proxy-Authorization: MicroWARP <token>  或  X-MicroWARP-Token: <token>
+# - basic:  Proxy-Authorization: Basic ...
+# - both:   两种都接受
+HTTP_AUTH_MODE=${HTTP_AUTH_MODE:-"token"}
+# token
+HTTP_TOKEN=${HTTP_TOKEN:-""}
+# basic（可选；未设置则不启用 basic）
+HTTP_USER=${HTTP_USER:-""}
+HTTP_PASS=${HTTP_PASS:-""}
+
+start_http() {
+  if [ "$HTTP_ENABLE" != "1" ]; then
+    return 0
+  fi
+
+  if [ "$HTTP_AUTH_MODE" = "token" ] || [ "$HTTP_AUTH_MODE" = "both" ]; then
+    if [ -z "$HTTP_TOKEN" ]; then
+      echo "==> [MicroWARP][ERROR] HTTP_ENABLE=1 但缺少 HTTP_TOKEN（auth_mode=$HTTP_AUTH_MODE）"
+      exit 1
+    fi
+  fi
+
+  export HTTP_AUTH_MODE HTTP_TOKEN HTTP_USER HTTP_PASS
+  echo "==> [MicroWARP] 🌐 HTTP CONNECT Proxy 已启用，监听 ${HTTP_BIND_ADDR}:${HTTP_BIND_PORT} (auth=${HTTP_AUTH_MODE})"
+  /usr/local/bin/microhttpconnect "$HTTP_BIND_ADDR" "$HTTP_BIND_PORT" &
+  HTTP_PID=$!
+}
+
+start_socks() {
+  if [ -n "$SOCKS_USER" ] && [ -n "$SOCKS_PASS" ]; then
+      echo "==> [MicroWARP] 🧦 SOCKS5 认证已开启 (User: $SOCKS_USER)"
+      echo "==> [MicroWARP] 🚀 MicroSOCKS 启动，监听 ${LISTEN_ADDR}:${LISTEN_PORT}"
+      microsocks -i "$LISTEN_ADDR" -p "$LISTEN_PORT" -u "$SOCKS_USER" -P "$SOCKS_PASS" &
+  else
+      echo "==> [MicroWARP] 🧦 SOCKS5 未设置密码（公开访问模式）"
+      echo "==> [MicroWARP] 🚀 MicroSOCKS 启动，监听 ${LISTEN_ADDR}:${LISTEN_PORT}"
+      microsocks -i "$LISTEN_ADDR" -p "$LISTEN_PORT" &
+  fi
+  SOCKS_PID=$!
+}
+
+shutdown() {
+  echo "==> [MicroWARP] 收到退出信号，正在停止..."
+  [ -n "${HTTP_PID:-}" ] && kill -TERM "$HTTP_PID" 2>/dev/null || true
+  [ -n "${SOCKS_PID:-}" ] && kill -TERM "$SOCKS_PID" 2>/dev/null || true
+  wait 2>/dev/null || true
+  exit 0
+}
+
+trap shutdown INT TERM
+
+start_http
+start_socks
+
+# 简单守护：任一子进程退出则结束容器
+while true; do
+  if ! kill -0 "$SOCKS_PID" 2>/dev/null; then
+    echo "==> [MicroWARP][ERROR] microsocks 已退出"
+    shutdown
+  fi
+  if [ -n "${HTTP_PID:-}" ] && ! kill -0 "$HTTP_PID" 2>/dev/null; then
+    echo "==> [MicroWARP][ERROR] microhttpconnect 已退出"
+    shutdown
+  fi
+  sleep 1
+done
